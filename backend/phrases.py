@@ -1,0 +1,16 @@
+CORE_PHRASES = [
+    "Halo, apa kabar?",
+    "Nama saya siapa?",
+    "Saya mau minum",
+    "Saya mau makan",
+    "Saya mau ke toilet",
+    "Tolong bantu saya",
+    "Saya merasa tidak enak badan",
+    "Saya mengerti",
+    "Saya tidak mengerti",
+    "Ya, betul",
+    "Tidak, bukan begitu",
+    "Terima kasih banyak",
+    "Maaf, bisa diulang?",
+    "Tunggu sebentar ya",
+]

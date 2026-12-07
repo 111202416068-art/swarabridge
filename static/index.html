@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Prototype Translator MVP</title>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      max-width: 480px;
+      margin: 32px auto;
+      padding: 16px;
+      background: #f7f8fa;
+      color: #1f2937;
+    }
+    .card {
+      background: #ffffff;
+      border-radius: 14px;
+      padding: 20px;
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.06);
+    }
+    h1 {
+      font-size: 1.25rem;
+      margin-top: 0;
+    }
+    .ptt-btn {
+      width: 100%;
+      padding: 18px;
+      font-size: 1.05rem;
+      font-weight: bold;
+      border: none;
+      border-radius: 12px;
+      background: #2563eb;
+      color: #fff;
+      cursor: pointer;
+      user-select: none;
+      touch-action: none;
+    }
+    .ptt-btn.recording {
+      background: #dc2626;
+    }
+    .sim-box {
+      margin-top: 14px;
+      display: flex;
+      gap: 8px;
+    }
+    .sim-box input {
+      flex: 1;
+      padding: 10px 12px;
+      border: 1px solid #d1d5db;
+      border-radius: 8px;
+      font-size: 0.95rem;
+    }
+    .sim-box button {
+      padding: 10px 14px;
+      border: none;
+      border-radius: 8px;
+      background: #10b981;
+      color: #fff;
+      font-weight: bold;
+      cursor: pointer;
+    }
+    .box {
+      margin-top: 16px;
+      padding: 14px;
+      border-radius: 10px;
+      background: #f3f4f6;
+    }
+    .final-text {
+      font-size: 1.35rem;
+      font-weight: bold;
+      color: #111827;
+      margin-top: 6px;
+    }
+    .meta {
+      font-size: 0.85rem;
+      color: #4b5563;
+      margin-top: 8px;
+    }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>Prototype Penerjemah Bicara (MVP v0.1)</h1>
+    <p class="meta">Tahan tombol saat berbicara, atau gunakan simulasi teks di bawah jika mikrofon bermasalah.</p>
+
+    <button id="pttBtn" class="ptt-btn">TAHAN UNTUK BICARA</button>
+
+    <div class="sim-box">
+      <input id="simInput" type="text" placeholder="Simulasi ucapan (misal: sy mu mnum)" />
+      <button id="simBtn" type="button">Proses</button>
+    </div>
+
+    <div class="box">
+      <div><strong>Teks Keluaran:</strong></div>
+      <div id="finalText" class="final-text">-</div>
+      <div id="metaInfo" class="meta">Status: Siap</div>
+    </div>
+
+    <audio id="ttsPlayer" controls style="width: 100%; margin-top: 14px;"></audio>
+  </div>
+
+  <script>
+    const pttBtn = document.getElementById("pttBtn");
+    const simInput = document.getElementById("simInput");
+    const simBtn = document.getElementById("simBtn");
+    const finalTextEl = document.getElementById("finalText");
+    const metaInfoEl = document.getElementById("metaInfo");
+    const ttsPlayer = document.getElementById("ttsPlayer");
+
+    let mediaRecorder;
+    let audioChunks = [];
+
+    async function startRecording(e) {
+      e.preventDefault();
+      if (mediaRecorder && mediaRecorder.state === "recording") return;
+
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        audioChunks = [];
+        mediaRecorder = new MediaRecorder(stream);
+
+        mediaRecorder.ondataavailable = (event) => {
+          if (event.data.size > 0) audioChunks.push(event.data);
+        };
+
+        mediaRecorder.onstop = async () => {
+          stream.getTracks().forEach((track) => track.stop());
+          const blob = new Blob(audioChunks, { type: "audio/webm" });
+          await sendPayload(blob, simInput.value);
+        };
+
+        mediaRecorder.start();
+        pttBtn.classList.add("recording");
+        pttBtn.textContent = "SEDANG MEREKAM... LEPAS UNTUK KIRIM";
+        metaInfoEl.textContent = "Status: Merekam suara...";
+      } catch (err) {
+        metaInfoEl.textContent = "Mikrofon tidak tersedia — silakan pakai kotak simulasi di bawah.";
+      }
+    }
+
+    function stopRecording(e) {
+      e.preventDefault();
+      if (mediaRecorder && mediaRecorder.state === "recording") {
+        mediaRecorder.stop();
+      }
+      pttBtn.classList.remove("recording");
+      pttBtn.textContent = "TAHAN UNTUK BICARA";
+    }
+
+    async function sendPayload(audioBlob, textValue) {
+      metaInfoEl.textContent = "Status: Memproses...";
+      const formData = new FormData();
+      if (audioBlob) formData.append("audio", audioBlob, "speech.webm");
+      formData.append("sample_text", textValue || "");
+
+      try {
+        const res = await fetch("/api/process-speech", {
+          method: "POST",
+          body: formData,
+        });
+        const data = await res.json();
+
+        finalTextEl.textContent = data.final_text || "(Input kosong)";
+        metaInfoEl.textContent =
+          `Transkripsi mentah: "${data.raw_transcript || "-"}" | ` +
+          `Cocok kamus: ${data.matched_core_phrase ? "Ya" : "Tidak"} (${data.similarity_score}%)`;
+
+        if (data.audio_url) {
+          ttsPlayer.src = data.audio_url;
+          ttsPlayer.play();
+        }
+      } catch (err) {
+        metaInfoEl.textContent = "Status: Gagal memproses permintaan.";
+      }
+    }
+
+    pttBtn.addEventListener("pointerdown", startRecording);
+    pttBtn.addEventListener("pointerup", stopRecording);
+    pttBtn.addEventListener("pointerleave", stopRecording);
+
+    simBtn.addEventListener("click", () => sendPayload(null, simInput.value));
+    simInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") sendPayload(null, simInput.value);
+    });
+  </script>
+</body>
+</html>
